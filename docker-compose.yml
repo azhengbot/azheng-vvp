@@ -1,0 +1,252 @@
+version: '3.8'
+
+services:
+  # 数据库服务
+  postgres:
+    image: postgres:15-alpine
+    container_name: flink-platform-postgres
+    environment:
+      POSTGRES_DB: flink_platform
+      POSTGRES_USER: flink_user
+      POSTGRES_PASSWORD: flink_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    networks:
+      - flink-platform-network
+
+  # Redis服务
+  redis:
+    image: redis:7-alpine
+    container_name: flink-platform-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - flink-platform-network
+
+  # MinIO对象存储
+  minio:
+    image: minio/minio:latest
+    container_name: flink-platform-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    networks:
+      - flink-platform-network
+
+  # 认证服务
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-auth-service/target/flink-platform-auth-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-auth-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: flink_platform
+      DATABASE_USERNAME: flink_user
+      DATABASE_PASSWORD: flink_password
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "8081:8080"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - flink-platform-network
+
+  # 核心服务
+  core-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-core-service/target/flink-platform-core-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-core-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: flink_platform
+      DATABASE_USERNAME: flink_user
+      DATABASE_PASSWORD: flink_password
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "8082:8080"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - flink-platform-network
+
+  # 作业服务
+  job-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-job-service/target/flink-platform-job-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-job-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: flink_platform
+      DATABASE_USERNAME: flink_user
+      DATABASE_PASSWORD: flink_password
+      FLINK_JOBMANAGER_HOST: flink-jobmanager
+      FLINK_JOBMANAGER_PORT: 8081
+    ports:
+      - "8083:8080"
+    depends_on:
+      - postgres
+      - flink-jobmanager
+    networks:
+      - flink-platform-network
+
+  # 监控服务
+  monitoring-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-monitoring-service/target/flink-platform-monitoring-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-monitoring-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8084:8080"
+    networks:
+      - flink-platform-network
+
+  # 目录服务
+  catalog-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-catalog-service/target/flink-platform-catalog-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-catalog-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: flink_platform
+      DATABASE_USERNAME: flink_user
+      DATABASE_PASSWORD: flink_password
+    ports:
+      - "8085:8080"
+    depends_on:
+      - postgres
+    networks:
+      - flink-platform-network
+
+  # 部署服务
+  deployment-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-deployment-service/target/flink-platform-deployment-service-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-deployment-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8086:8080"
+    networks:
+      - flink-platform-network
+
+  # API网关
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        JAR_FILE: flink-platform-gateway/target/flink-platform-gateway-1.0.0-SNAPSHOT.jar
+    container_name: flink-platform-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8080:8080"
+    depends_on:
+      - auth-service
+      - core-service
+      - job-service
+      - monitoring-service
+      - catalog-service
+      - deployment-service
+    networks:
+      - flink-platform-network
+
+  # 前端应用
+  frontend:
+    build:
+      context: ./flink-platform-frontend
+      dockerfile: Dockerfile
+    container_name: flink-platform-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+    networks:
+      - flink-platform-network
+
+  # Flink JobManager
+  flink-jobmanager:
+    image: flink:1.18-java17
+    container_name: flink-jobmanager
+    ports:
+      - "8087:8081"
+    command: jobmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 2
+        jobmanager.memory.process.size: 1600m
+        taskmanager.memory.process.size: 1728m
+    networks:
+      - flink-platform-network
+
+  # Flink TaskManager
+  flink-taskmanager:
+    image: flink:1.18-java17
+    depends_on:
+      - flink-jobmanager
+    command: taskmanager
+    scale: 2
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 2
+        jobmanager.memory.process.size: 1600m
+        taskmanager.memory.process.size: 1728m
+    networks:
+      - flink-platform-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  flink-platform-network:
+    driver: bridge

@@ -1,0 +1,112 @@
+name: CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  deploy-staging:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure kubectl
+      uses: azure/k8s-set-context@v3
+      with:
+        method: kubeconfig
+        kubeconfig: ${{ secrets.KUBE_CONFIG_STAGING }}
+
+    - name: Deploy to staging
+      run: |
+        # 更新镜像标签为最新的commit SHA
+        sed -i "s|:1.0.0-SNAPSHOT|:${{ github.sha }}|g" k8s/*.yaml
+        
+        # 应用Kubernetes配置
+        kubectl apply -f k8s/namespace.yaml
+        kubectl apply -f k8s/postgres.yaml
+        kubectl apply -f k8s/redis.yaml
+        kubectl apply -f k8s/flink-cluster.yaml
+        kubectl apply -f k8s/services.yaml
+        
+        # 等待部署完成
+        kubectl rollout status deployment/auth-service -n flink-platform --timeout=300s
+        kubectl rollout status deployment/core-service -n flink-platform --timeout=300s
+        kubectl rollout status deployment/gateway -n flink-platform --timeout=300s
+
+    - name: Run smoke tests
+      run: |
+        # 等待服务就绪
+        kubectl wait --for=condition=ready pod -l app=gateway -n flink-platform --timeout=300s
+        
+        # 获取服务端点
+        GATEWAY_URL=$(kubectl get svc gateway -n flink-platform -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        
+        # 运行基本健康检查
+        curl -f http://$GATEWAY_URL/actuator/health || exit 1
+
+  deploy-production:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    needs: []
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Configure kubectl
+      uses: azure/k8s-set-context@v3
+      with:
+        method: kubeconfig
+        kubeconfig: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
+
+    - name: Deploy to production
+      run: |
+        # 提取版本号
+        VERSION=${GITHUB_REF#refs/tags/}
+        
+        # 更新镜像标签为发布版本
+        sed -i "s|:1.0.0-SNAPSHOT|:$VERSION|g" k8s/*.yaml
+        
+        # 应用Kubernetes配置
+        kubectl apply -f k8s/namespace.yaml
+        kubectl apply -f k8s/postgres.yaml
+        kubectl apply -f k8s/redis.yaml
+        kubectl apply -f k8s/flink-cluster.yaml
+        kubectl apply -f k8s/services.yaml
+        
+        # 等待部署完成
+        kubectl rollout status deployment/auth-service -n flink-platform --timeout=600s
+        kubectl rollout status deployment/core-service -n flink-platform --timeout=600s
+        kubectl rollout status deployment/gateway -n flink-platform --timeout=600s
+
+    - name: Run production tests
+      run: |
+        # 等待服务就绪
+        kubectl wait --for=condition=ready pod -l app=gateway -n flink-platform --timeout=600s
+        
+        # 获取服务端点
+        GATEWAY_URL=$(kubectl get svc gateway -n flink-platform -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+        
+        # 运行完整的健康检查
+        curl -f http://$GATEWAY_URL/actuator/health || exit 1
+        curl -f http://$GATEWAY_URL/actuator/info || exit 1
+
+    - name: Create GitHub Release
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ github.ref }}
+        release_name: Release ${{ github.ref }}
+        draft: false
+        prerelease: false

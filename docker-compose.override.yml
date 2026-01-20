@@ -1,0 +1,106 @@
+# Docker Compose开发环境覆盖配置
+# 此文件用于开发环境的特殊配置
+
+version: '3.8'
+
+services:
+  # 开发环境数据库配置
+  postgres:
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    environment:
+      POSTGRES_DB: flink_platform
+      POSTGRES_USER: flink_user
+      POSTGRES_PASSWORD: flink_password
+
+  # 开发环境Redis配置
+  redis:
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./data/redis:/data
+
+  # 开发环境MinIO配置
+  minio:
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./data/minio:/data
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+
+  # 开发环境Flink JobManager
+  flink-jobmanager:
+    ports:
+      - "8087:8081"
+    volumes:
+      - ./data/flink/checkpoints:/tmp/flink-checkpoints
+      - ./data/flink/savepoints:/tmp/flink-savepoints
+
+  # 开发环境服务配置
+  auth-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  core-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  job-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  monitoring-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  catalog-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  deployment-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  gateway:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      LOGGING_LEVEL_COM_AZHENG: DEBUG
+    volumes:
+      - ./logs:/app/logs
+
+  # 前端开发服务器
+  frontend:
+    build:
+      context: ./flink-platform-frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./flink-platform-frontend/src:/app/src
+      - ./flink-platform-frontend/public:/app/public
+    environment:
+      - CHOKIDAR_USEPOLLING=true

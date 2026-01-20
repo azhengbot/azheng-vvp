@@ -1,0 +1,127 @@
+name: Release Pipeline
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Cache Maven dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.m2
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: ${{ runner.os }}-m2
+
+    - name: Extract version from tag
+      id: version
+      run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+    - name: Update version in pom.xml
+      run: |
+        mvn versions:set -DnewVersion=${{ steps.version.outputs.VERSION }}
+        mvn versions:commit
+
+    - name: Build and test
+      run: |
+        mvn clean test
+        mvn package -DskipTests
+
+    - name: Log in to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Build and push Docker images
+      run: |
+        services=("auth-service" "core-service" "job-service" "monitoring-service" "catalog-service" "deployment-service" "gateway")
+        for service in "${services[@]}"; do
+          echo "Building $service..."
+          docker build -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-$service:${{ steps.version.outputs.VERSION }} \
+            --build-arg JAR_FILE=flink-platform-$service/target/flink-platform-$service-${{ steps.version.outputs.VERSION }}.jar .
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-$service:${{ steps.version.outputs.VERSION }}
+          
+          # Also tag as latest
+          docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-$service:${{ steps.version.outputs.VERSION }} \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-$service:latest
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-$service:latest
+        done
+
+    - name: Build and push frontend image
+      run: |
+        cd flink-platform-frontend
+        docker build -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:${{ steps.version.outputs.VERSION }} .
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:${{ steps.version.outputs.VERSION }}
+        
+        # Also tag as latest
+        docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:${{ steps.version.outputs.VERSION }} \
+          ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:latest
+        docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:latest
+
+    - name: Generate changelog
+      id: changelog
+      run: |
+        # Generate changelog from git commits
+        PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+        if [ -n "$PREVIOUS_TAG" ]; then
+          CHANGELOG=$(git log --pretty=format:"- %s" $PREVIOUS_TAG..HEAD)
+        else
+          CHANGELOG=$(git log --pretty=format:"- %s")
+        fi
+        echo "CHANGELOG<<EOF" >> $GITHUB_OUTPUT
+        echo "$CHANGELOG" >> $GITHUB_OUTPUT
+        echo "EOF" >> $GITHUB_OUTPUT
+
+    - name: Create GitHub Release
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ github.ref }}
+        release_name: Release ${{ steps.version.outputs.VERSION }}
+        body: |
+          ## 🚀 Release ${{ steps.version.outputs.VERSION }}
+          
+          ### 📋 Changes
+          ${{ steps.changelog.outputs.CHANGELOG }}
+          
+          ### 🐳 Docker Images
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-auth-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-core-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-job-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-monitoring-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-catalog-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-deployment-service:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-gateway:${{ steps.version.outputs.VERSION }}`
+          - `${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/flink-platform-frontend:${{ steps.version.outputs.VERSION }}`
+          
+          ### 📦 Deployment
+          ```bash
+          # Update image tags in k8s manifests to use version ${{ steps.version.outputs.VERSION }}
+          # Then deploy using:
+          kubectl apply -f k8s/
+          ```
+        draft: false
+        prerelease: false

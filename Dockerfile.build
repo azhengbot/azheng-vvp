@@ -1,0 +1,34 @@
+# 专用于构建的Dockerfile，使用Java 17
+FROM maven:3.9-openjdk-17 AS builder
+WORKDIR /app
+
+# 复制项目文件
+COPY pom.xml .
+COPY flink-platform-common/pom.xml ./flink-platform-common/
+COPY flink-platform-auth-service/pom.xml ./flink-platform-auth-service/
+COPY flink-platform-core-service/pom.xml ./flink-platform-core-service/
+COPY flink-platform-job-service/pom.xml ./flink-platform-job-service/
+COPY flink-platform-monitoring-service/pom.xml ./flink-platform-monitoring-service/
+COPY flink-platform-catalog-service/pom.xml ./flink-platform-catalog-service/
+COPY flink-platform-deployment-service/pom.xml ./flink-platform-deployment-service/
+COPY flink-platform-gateway/pom.xml ./flink-platform-gateway/
+COPY flink-platform-frontend/pom.xml ./flink-platform-frontend/
+
+# 下载依赖
+RUN mvn dependency:go-offline -B
+
+# 复制源代码
+COPY . .
+
+# 构建项目
+RUN mvn clean compile package -DskipTests
+
+# 创建输出目录
+RUN mkdir -p /output && \
+    find . -name "*.jar" -not -path "./target/*" -exec cp {} /output/ \;
+
+# 最终阶段 - 只包含构建产物
+FROM alpine:latest
+WORKDIR /output
+COPY --from=builder /output/ .
+CMD ["ls", "-la"]
