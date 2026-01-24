@@ -403,7 +403,6 @@ erDiagram
         string username
         string email
         string password_hash
-        json profile
         timestamp created_at
         timestamp updated_at
     }
@@ -521,7 +520,6 @@ CREATE TABLE users (
     username VARCHAR(255) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    profile JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -682,8 +680,7 @@ Content-Type: application/json
     "expiresIn": 3600,
     "user": {
       "id": "user-id",
-      "username": "user@example.com",
-      "profile": {}
+      "username": "user@example.com"
     }
   }
 }

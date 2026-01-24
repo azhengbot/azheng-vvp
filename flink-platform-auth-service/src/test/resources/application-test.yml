@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: 
+  
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    database-platform: org.hibernate.dialect.H2Dialect
+    show-sql: false
+  
+  flyway:
+    enabled: false
+
+# JWT配置
+app:
+  jwt:
+    secret: test-jwt-secret-key-for-testing-purposes-only
+    expiration: 3600000
+    refresh-expiration: 86400000
+
+# 日志配置
+logging:
+  level:
+    com.azheng.flink.platform: DEBUG
+    org.springframework.security: INFO
+    org.hibernate.SQL: INFO

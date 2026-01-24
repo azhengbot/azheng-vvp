@@ -1,0 +1,90 @@
+version: '3.8'
+
+services:
+  # 数据库服务
+  postgres:
+    image: postgres:15-alpine
+    container_name: flink-platform-postgres-dev
+    environment:
+      POSTGRES_DB: flink_platform_dev
+      POSTGRES_USER: flink_user
+      POSTGRES_PASSWORD: flink_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    networks:
+      - flink-platform-dev-network
+
+  # Redis服务
+  redis:
+    image: redis:7-alpine
+    container_name: flink-platform-redis-dev
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_dev_data:/data
+    networks:
+      - flink-platform-dev-network
+
+  # MinIO对象存储
+  minio:
+    image: minio/minio:latest
+    container_name: flink-platform-minio-dev
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_dev_data:/data
+    command: server /data --console-address ":9001"
+    networks:
+      - flink-platform-dev-network
+
+  # Flink JobManager (用于开发测试)
+  flink-jobmanager:
+    image: flink:1.18-java17
+    container_name: flink-jobmanager-dev
+    ports:
+      - "8087:8081"
+    command: jobmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 2
+        jobmanager.memory.process.size: 1600m
+        taskmanager.memory.process.size: 1728m
+    networks:
+      - flink-platform-dev-network
+
+  # Flink TaskManager (用于开发测试)
+  flink-taskmanager:
+    image: flink:1.18-java17
+    container_name: flink-taskmanager-dev
+    depends_on:
+      - flink-jobmanager
+    command: taskmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 2
+        jobmanager.memory.process.size: 1600m
+        taskmanager.memory.process.size: 1728m
+    networks:
+      - flink-platform-dev-network
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:
+  minio_dev_data:
+
+networks:
+  flink-platform-dev-network:
+    driver: bridge
