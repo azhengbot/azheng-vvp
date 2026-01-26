@@ -1,69 +1,25 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Card, message, Typography, Space } from 'antd';
+import { Form, Input, Button, Card, Typography, Space, message } from 'antd';
 import { UserOutlined, LockOutlined, MailOutlined } from '@ant-design/icons';
-import { authApi, LoginRequest, RegisterRequest } from '../services/api';
+import { LoginRequest, RegisterRequest } from '../services/api';
+import { useAuth } from '../hooks/useAuth';
 
 const { Title, Text } = Typography;
 
-interface LoginFormProps {
-  onLoginSuccess: (user: any) => void;
-}
-
-const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess }) => {
-  const [loading, setLoading] = useState(false);
+const LoginForm: React.FC = () => {
   const [isRegister, setIsRegister] = useState(false);
+  const { login, register, isLoggingIn, isRegistering } = useAuth();
 
-  const handleLogin = async (values: LoginRequest) => {
-    setLoading(true);
-    try {
-      const response = await authApi.login(values);
-      if (response.data.success) {
-        const { accessToken, refreshToken, user } = response.data.data;
-        
-        // 保存 token
-        localStorage.setItem('accessToken', accessToken);
-        localStorage.setItem('refreshToken', refreshToken);
-        
-        message.success('登录成功！');
-        onLoginSuccess(user);
-      } else {
-        message.error(response.data.error?.message || '登录失败');
-      }
-    } catch (error: any) {
-      console.error('Login error:', error);
-      message.error(error.response?.data?.error?.message || '登录失败，请检查网络连接');
-    } finally {
-      setLoading(false);
-    }
+  const handleLogin = (values: LoginRequest) => {
+    login(values);
   };
 
-  const handleRegister = async (values: RegisterRequest) => {
+  const handleRegister = (values: RegisterRequest) => {
     if (values.password !== values.confirmPassword) {
       message.error('两次输入的密码不一致');
       return;
     }
-
-    setLoading(true);
-    try {
-      const response = await authApi.register(values);
-      if (response.data.success) {
-        const { accessToken, refreshToken, user } = response.data.data;
-        
-        // 保存 token
-        localStorage.setItem('accessToken', accessToken);
-        localStorage.setItem('refreshToken', refreshToken);
-        
-        message.success('注册成功！');
-        onLoginSuccess(user);
-      } else {
-        message.error(response.data.error?.message || '注册失败');
-      }
-    } catch (error: any) {
-      console.error('Register error:', error);
-      message.error(error.response?.data?.error?.message || '注册失败，请检查网络连接');
-    } finally {
-      setLoading(false);
-    }
+    register(values);
   };
 
   return (
@@ -171,7 +127,7 @@ const LoginForm: React.FC<LoginFormProps> = ({ onLoginSuccess }) => {
             <Button 
               type="primary" 
               htmlType="submit" 
-              loading={loading}
+              loading={isRegister ? isRegistering : isLoggingIn}
               size="large"
               block
               style={{ marginBottom: 16 }}

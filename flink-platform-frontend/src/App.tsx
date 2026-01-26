@@ -1,57 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import { ConfigProvider, message } from 'antd';
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { ConfigProvider, Spin } from 'antd';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import zhCN from 'antd/locale/zh_CN';
 import LoginForm from './components/LoginForm';
-import Dashboard from './components/Dashboard';
-import { authApi } from './services/api';
+import AppLayout from './components/Layout/AppLayout';
+import Dashboard from './pages/Dashboard';
+import SqlEditor from './pages/SqlEditor';
+import Deployments from './pages/Deployments';
+import Monitoring from './pages/Monitoring';
+import Catalog from './pages/Catalog';
+import Connectors from './pages/Connectors';
+import { useAuth } from './hooks/useAuth';
 
-interface User {
-  id: string;
-  username: string;
-  email: string;
-  roles: string[];
-}
+// 创建 React Query 客户端
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: false,
+      staleTime: 5 * 60 * 1000, // 5分钟
+      refetchOnWindowFocus: false,
+      refetchOnMount: false,
+    },
+  },
+});
 
-function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+// 应用内容组件
+const AppContent: React.FC = () => {
+  const { isAuthenticated, isCheckingAuth } = useAuth();
 
-  useEffect(() => {
-    // 检查是否已登录
-    const checkAuth = async () => {
-      const token = localStorage.getItem('accessToken');
-      if (token) {
-        try {
-          const response = await authApi.getCurrentUser();
-          if (response.data.success) {
-            setUser(response.data.data);
-          } else {
-            // Token 无效，清除本地存储
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('refreshToken');
-          }
-        } catch (error) {
-          console.error('Auth check failed:', error);
-          localStorage.removeItem('accessToken');
-          localStorage.removeItem('refreshToken');
-        }
-      }
-      setLoading(false);
-    };
-
-    checkAuth();
-  }, []);
-
-  const handleLoginSuccess = (userData: User) => {
-    setUser(userData);
-  };
-
-  const handleLogout = () => {
-    setUser(null);
-    message.success('已退出登录');
-  };
-
-  if (loading) {
+  if (isCheckingAuth) {
     return (
       <div style={{ 
         display: 'flex', 
@@ -59,19 +37,52 @@ function App() {
         alignItems: 'center', 
         height: '100vh' 
       }}>
-        加载中...
+        <Spin size="large" />
       </div>
     );
   }
 
   return (
-    <ConfigProvider locale={zhCN}>
-      {user ? (
-        <Dashboard user={user} onLogout={handleLogout} />
-      ) : (
-        <LoginForm onLoginSuccess={handleLoginSuccess} />
-      )}
-    </ConfigProvider>
+    <Router>
+      <Routes>
+        {/* 公共路由 */}
+        <Route 
+          path="/login" 
+          element={
+            isAuthenticated ? <Navigate to="/" replace /> : <LoginForm />
+          } 
+        />
+        
+        {/* 受保护的路由 */}
+        <Route 
+          path="/*" 
+          element={
+            isAuthenticated ? (
+              <AppLayout />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        >
+          <Route index element={<Dashboard />} />
+          <Route path="sql-editor" element={<SqlEditor />} />
+          <Route path="deployments" element={<Deployments />} />
+          <Route path="monitoring" element={<Monitoring />} />
+          <Route path="catalog" element={<Catalog />} />
+          <Route path="connectors" element={<Connectors />} />
+        </Route>
+      </Routes>
+    </Router>
+  );
+};
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ConfigProvider locale={zhCN}>
+        <AppContent />
+      </ConfigProvider>
+    </QueryClientProvider>
   );
 }
 

@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // API 基础配置
-const API_BASE_URL = 'http://localhost:8081/api/v1';
+const API_BASE_URL = 'http://localhost:8080/api/v1';
 
 // 创建 axios 实例
 export const api = axios.create({
@@ -34,8 +34,7 @@ api.interceptors.response.use(
       // 清除过期的 token
       localStorage.removeItem('accessToken');
       localStorage.removeItem('refreshToken');
-      // 重定向到登录页面
-      window.location.href = '/login';
+      // 不要直接重定向，让React应用处理
     }
     return Promise.reject(error);
   }
